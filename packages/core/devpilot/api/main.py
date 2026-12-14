@@ -24,7 +24,7 @@ from devpilot.schemas import (
     RepositoryCreate,
     TestRunCreate,
 )
-from devpilot.services.github_client import GitHubClient
+from devpilot.services.github_client import GitHubClient, GitHubResponseError
 from devpilot.services.model_gateway import ModelNotConfigured, OpenAICompatibleGateway
 from devpilot.services.sandbox import run_tests
 
@@ -134,6 +134,7 @@ def create_app(database: Database | None = None, settings: Settings | None = Non
             root,
             body.command,
             request.app.state.settings.sandbox_image,
+            allowed_roots=request.app.state.settings.allowed_repository_roots,
         )
         run = db.create_test_run(body.repository_id, body.command, result)
         return {**run, "output": result["output"]}
@@ -162,6 +163,7 @@ def create_app(database: Database | None = None, settings: Settings | None = Non
                 root,
                 request.app.state.settings.max_files,
                 request.app.state.settings.max_file_bytes,
+                request.app.state.settings.allowed_repository_roots,
             )
         except RepositoryError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -205,6 +207,10 @@ def create_app(database: Database | None = None, settings: Settings | None = Non
     async def github_repository(owner: str, repo: str) -> dict[str, Any]:
         try:
             return await GitHubClient().repository(owner, repo)
+        except GitHubResponseError as exc:
+            raise HTTPException(
+                status_code=502, detail="GitHub API returned an unexpected response"
+            ) from exc
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         except httpx.HTTPError as exc:
@@ -214,6 +220,10 @@ def create_app(database: Database | None = None, settings: Settings | None = Non
     async def github_issues(owner: str, repo: str) -> list[dict[str, Any]]:
         try:
             return await GitHubClient().issues(owner, repo)
+        except GitHubResponseError as exc:
+            raise HTTPException(
+                status_code=502, detail="GitHub API returned an unexpected response"
+            ) from exc
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         except httpx.HTTPError as exc:
@@ -223,6 +233,10 @@ def create_app(database: Database | None = None, settings: Settings | None = Non
     async def github_pull_requests(owner: str, repo: str) -> list[dict[str, Any]]:
         try:
             return await GitHubClient().pull_requests(owner, repo)
+        except GitHubResponseError as exc:
+            raise HTTPException(
+                status_code=502, detail="GitHub API returned an unexpected response"
+            ) from exc
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         except httpx.HTTPError as exc:

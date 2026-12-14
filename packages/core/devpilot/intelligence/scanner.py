@@ -180,31 +180,20 @@ def _normalize_deps(items: Any) -> list[tuple[str, str]]:
 def _frameworks(root: Path, paths: list[str]) -> list[str]:
     names = set(paths)
     frameworks: set[str] = set()
-    package = root / "package.json"
-    package_text = ""
-    if package.is_file() and not package.is_symlink():
-        try:
-            package_text = package.read_text(encoding="utf-8", errors="replace")[:500_000]
-        except OSError:
-            pass
     if "manage.py" in names:
         frameworks.add("Django")
     joined = "\n".join(paths)
     dependencies = {item["name"].lower() for item in _dependencies(root)}
     for label, marker in (("FastAPI", "fastapi"), ("Flask", "flask"), ("Django", "django")):
-        if (
-            marker in package_text.lower()
-            or marker in dependencies
-            or re.search(rf"\b{marker}\b", joined, re.I)
-        ):
+        if marker in dependencies or re.search(rf"\b{marker}\b", joined, re.I):
             frameworks.add(label)
     for label, marker in (
-        ("React", '"react"'),
-        ("Next.js", '"next"'),
-        ("Vue", '"vue"'),
-        ("Svelte", '"svelte"'),
+        ("React", "react"),
+        ("Next.js", "next"),
+        ("Vue", "vue"),
+        ("Svelte", "svelte"),
     ):
-        if marker in package_text:
+        if marker in dependencies:
             frameworks.add(label)
     if "Cargo.toml" in names:
         frameworks.add("Rust Cargo")
@@ -218,12 +207,12 @@ def _frameworks(root: Path, paths: list[str]) -> list[str]:
 def _python_import_graph(root: Path, python_files: list[str]) -> list[dict[str, str]]:
     modules: dict[str, str] = {}
     for rel in python_files:
-        path = Path(rel)
-        module = ".".join(path.with_suffix("").parts)
-        if module.endswith(".__init__"):
-            module = module[: -len(".__init__")]
-        modules[module] = rel
-    top_levels = {module.split(".", 1)[0] for module in modules}
+        parts = list(Path(rel).with_suffix("").parts)
+        if parts and parts[-1] == "__init__":
+            parts.pop()
+        module = ".".join(parts)
+        if module:
+            modules[module] = rel
     edges: set[tuple[str, str]] = set()
     for rel in python_files[:2000]:
         try:
@@ -231,32 +220,59 @@ def _python_import_graph(root: Path, python_files: list[str]) -> list[dict[str, 
             tree = ast.parse(source, filename=rel)
         except (OSError, SyntaxError, ValueError):
             continue
-        source_module = ".".join(Path(rel).with_suffix("").parts)
-        if source_module.endswith(".__init__"):
-            source_module = source_module[: -len(".__init__")]
-        source_top = source_module.split(".", 1)[0]
+        source_parts = list(Path(rel).with_suffix("").parts)
+        is_package = bool(source_parts and source_parts[-1] == "__init__")
+        if is_package:
+            source_parts.pop()
+        source_module = ".".join(source_parts)
+        package = source_module if is_package else source_module.rpartition(".")[0]
         for node in ast.walk(tree):
-            imported = []
             if isinstance(node, ast.Import):
-                imported = [alias.name for alias in node.names]
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                imported = [node.module]
-            for target in imported:
-                target_top = target.split(".", 1)[0]
-                if target_top in top_levels and target_top != source_top:
-                    edges.add((rel, target))
+                for alias in node.names:
+                    if alias.name in modules:
+                        edges.add((rel, alias.name))
+            elif isinstance(node, ast.ImportFrom):
+                base = node.module or ""
+                if node.level:
+                    package_parts = package.split(".") if package else []
+                    parents_to_remove = node.level - 1
+                    if parents_to_remove >= len(package_parts):
+                        base = ""
+                    else:
+                        base = ".".join(package_parts[: len(package_parts) - parents_to_remove])
+                    if node.module:
+                        base = f"{base}.{node.module}" if base else node.module
+                if base in modules:
+                    edges.add((rel, base))
+                for alias in node.names:
+                    if alias.name == "*":
+                        continue
+                    target = f"{base}.{alias.name}" if base else alias.name
+                    if target in modules:
+                        edges.add((rel, target))
     return [{"source": src, "target": dst} for src, dst in sorted(edges)[:2000]]
 
 
 def scan_repository(
-    path: str | Path, max_files: int = 10_000, max_file_bytes: int = 524_288
+    path: str | Path,
+    max_files: int = 10_000,
+    max_file_bytes: int = 524_288,
+    allowed_roots: tuple[str | Path, ...] | None = None,
 ) -> dict[str, Any]:
-    root = resolve_repository(path)
+    root = resolve_repository(path, allowed_roots)
     files: list[dict[str, Any]] = []
     language_counts: Counter[str] = Counter()
     ignored_count = 0
+    scan_errors = 0
     truncated = False
-    for current, dirs, names in os.walk(root, topdown=True, followlinks=False):
+
+    def record_walk_error(_error: OSError) -> None:
+        nonlocal scan_errors
+        scan_errors += 1
+
+    for current, dirs, names in os.walk(
+        root, topdown=True, followlinks=False, onerror=record_walk_error
+    ):
         current_path = Path(current)
         dirs[:] = sorted(
             name
@@ -278,6 +294,7 @@ def scan_repository(
                 rel = item.relative_to(root).as_posix()
             except OSError:
                 ignored_count += 1
+                scan_errors += 1
                 continue
             if not item.is_file() or stat.st_size > max_file_bytes:
                 ignored_count += 1
@@ -302,6 +319,7 @@ def scan_repository(
         "root_path": str(root),
         "files_scanned": len(files),
         "ignored_files": ignored_count,
+        "scan_errors": scan_errors,
         "truncated": truncated,
         "language_counts": dict(
             sorted(language_counts.items(), key=lambda item: (-item[1], item[0]))

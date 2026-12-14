@@ -12,6 +12,10 @@ OWNER_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$")
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
 
 
+class GitHubResponseError(ValueError):
+    """GitHub returned a successful response with an unexpected JSON shape."""
+
+
 class GitHubClient:
     def __init__(self, token: str | None = None, client: httpx.AsyncClient | None = None):
         self._token = token if token is not None else os.getenv("GITHUB_TOKEN", "")
@@ -33,10 +37,15 @@ class GitHubClient:
             async with httpx.AsyncClient(timeout=15) as client:
                 response = await client.get(url, headers=headers)
         response.raise_for_status()
-        return response.json()
+        try:
+            return response.json()
+        except ValueError as exc:
+            raise GitHubResponseError("GitHub response is not valid JSON") from exc
 
     async def repository(self, owner: str, repo: str) -> dict[str, Any]:
         data = await self._get(owner, repo)
+        if not isinstance(data, dict):
+            raise GitHubResponseError("GitHub repository response must be an object")
         return {
             key: data.get(key)
             for key in (
@@ -53,6 +62,8 @@ class GitHubClient:
 
     async def issues(self, owner: str, repo: str) -> list[dict[str, Any]]:
         data = await self._get(owner, repo, "/issues?state=open&per_page=50")
+        if not isinstance(data, list) or any(not isinstance(item, dict) for item in data):
+            raise GitHubResponseError("GitHub issues response must be a list of objects")
         return [
             {key: item.get(key) for key in ("number", "title", "state", "html_url", "body")}
             for item in data
@@ -61,6 +72,8 @@ class GitHubClient:
 
     async def pull_requests(self, owner: str, repo: str) -> list[dict[str, Any]]:
         data = await self._get(owner, repo, "/pulls?state=open&per_page=50")
+        if not isinstance(data, list) or any(not isinstance(item, dict) for item in data):
+            raise GitHubResponseError("GitHub pull requests response must be a list of objects")
         return [
             {
                 "number": item.get("number"),

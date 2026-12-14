@@ -17,6 +17,26 @@ def test_scan_detects_languages_dependencies_and_frameworks(tmp_path):
     assert report["import_graph"] == []
 
 
+def test_scan_resolves_intra_package_imports(tmp_path):
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    (package / "a.py").write_text("import pkg.b\nfrom . import b\n")
+    (package / "b.py").write_text("VALUE = 1\n")
+
+    report = scan_repository(tmp_path)
+
+    assert {"source": "pkg/a.py", "target": "pkg.b"} in report["import_graph"]
+
+
+def test_framework_detection_ignores_unrelated_package_json_text(tmp_path):
+    (tmp_path / "package.json").write_text('{"description":"notfastapi"}')
+
+    report = scan_repository(tmp_path)
+
+    assert "FastAPI" not in report["frameworks"]
+
+
 def test_scan_ignores_generated_and_secret_files(tmp_path):
     (tmp_path / ".git").mkdir()
     (tmp_path / ".git" / "config").write_text("x")
@@ -69,3 +89,31 @@ def test_does_not_follow_symlinked_directories(tmp_path):
         pytest.skip("Symlink creation is unavailable")
     report = scan_repository(repo)
     assert report["files_scanned"] == 0
+
+
+def test_scan_reports_directory_traversal_errors(tmp_path, monkeypatch):
+    def failing_walk(path, *, topdown, followlinks, onerror):
+        onerror(PermissionError("access denied"))
+        yield str(path), [], []
+
+    monkeypatch.setattr("devpilot.intelligence.scanner.os.walk", failing_walk)
+
+    report = scan_repository(tmp_path)
+
+    assert report["scan_errors"] == 1
+    assert report["truncated"] is False
+
+
+def test_scan_rechecks_allowed_repository_roots(tmp_path):
+    allowed = tmp_path / "allowed"
+    outside = tmp_path / "outside"
+    allowed.mkdir()
+    outside.mkdir()
+    linked = allowed / "linked"
+    try:
+        linked.symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("Symlink creation is unavailable")
+
+    with pytest.raises(RepositoryError, match="allowed repository root"):
+        scan_repository(linked, allowed_roots=(allowed,))

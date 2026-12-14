@@ -26,7 +26,13 @@ class OpenAICompatibleGateway:
 
     @property
     def configured(self) -> bool:
-        return bool(self.base_url and self.model)
+        if not self.base_url or not self.model:
+            return False
+        try:
+            self._validate_base_url()
+        except ValueError:
+            return False
+        return True
 
     def _validate_base_url(self) -> None:
         try:
@@ -57,7 +63,7 @@ class OpenAICompatibleGateway:
         raise ValueError("Model provider URL must use HTTPS, or loopback HTTP for a local provider")
 
     async def complete(self, system: str, user: str, timeout: float = 20.0) -> dict[str, Any]:
-        if not self.configured:
+        if not self.base_url or not self.model:
             raise ModelNotConfigured(
                 "Configure OPENAI_COMPAT_BASE_URL and OPENAI_COMPAT_MODEL to enable model-assisted tasks."
             )

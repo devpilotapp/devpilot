@@ -24,6 +24,16 @@ def test_secure_and_exact_loopback_provider_urls_are_allowed(url):
 
 @pytest.mark.parametrize(
     "url",
+    ["http://example.com/v1", "http://user:pass@localhost/v1", "http://localhost:99999/v1"],
+)
+def test_invalid_provider_url_is_not_reported_as_configured(url):
+    gateway = OpenAICompatibleGateway(base_url=url, model="configured")
+
+    assert gateway.configured is False
+
+
+@pytest.mark.parametrize(
+    "url",
     [
         "http://localhost.evil.example/v1",
         "http://127.0.0.1.evil.example/v1",

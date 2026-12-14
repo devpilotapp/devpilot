@@ -19,7 +19,11 @@ COMMAND_ARGS = {
 
 
 def run_tests(
-    repository: str | Path, command: str, image: str, timeout_seconds: int = 300
+    repository: str | Path,
+    command: str,
+    image: str,
+    timeout_seconds: int = 300,
+    allowed_roots: tuple[str | Path, ...] | None = None,
 ) -> dict[str, Any]:
     if command not in COMMAND_ARGS:
         return {
@@ -28,7 +32,7 @@ def run_tests(
             "output": "Only the exact pytest commands listed in the API are allowed.",
         }
     try:
-        root = resolve_repository(repository)
+        root = resolve_repository(repository, allowed_roots)
     except ValueError as exc:
         return {"status": "rejected", "exit_code": None, "output": str(exc)}
     docker = shutil.which("docker")
@@ -60,15 +64,22 @@ def run_tests(
             "exit_code": None,
             "output": "Docker engine is not available; no tests were executed.",
         }
-    image_check = subprocess.run(
-        [docker, "image", "inspect", image],
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=10,
-        check=False,
-        shell=False,
-    )
+    try:
+        image_check = subprocess.run(
+            [docker, "image", "inspect", image],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+            shell=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return {
+            "status": "unavailable",
+            "exit_code": None,
+            "output": "Sandbox image could not be checked; no tests were executed.",
+        }
     if image_check.returncode != 0:
         return {
             "status": "unavailable",

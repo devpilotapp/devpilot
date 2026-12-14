@@ -45,6 +45,20 @@ def test_ruff_discloses_python_files_missing_from_bounded_manifest(tmp_path):
     assert result["scope"]["complete"] is False
 
 
+def test_ruff_marks_scope_incomplete_when_inventory_has_scan_errors(tmp_path):
+    result = run_ruff(
+        tmp_path,
+        {
+            "files": [],
+            "language_counts": {"Python": 0},
+            "scan_errors": 1,
+        },
+    )
+
+    assert result["scope"]["scan_errors"] == 1
+    assert result["scope"]["complete"] is False
+
+
 def test_ruff_execution_error_is_not_reported_as_completed(tmp_path, monkeypatch):
     import subprocess
 

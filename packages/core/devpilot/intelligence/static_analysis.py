@@ -38,15 +38,22 @@ def _analysis_scope(inventory: dict[str, Any], python_paths: list[str]) -> dict[
     )
     if not isinstance(observed, int) or observed < 0:
         observed = len(python_paths)
+    scan_errors = inventory.get("scan_errors", 0)
+    if not isinstance(scan_errors, int) or scan_errors < 0:
+        scan_errors = 0
     inventory_truncated = bool(inventory.get("truncated"))
     file_list_truncated = bool(inventory.get("file_list_truncated"))
     return {
         "python_files_selected": len(python_paths),
         "python_files_observed": observed,
+        "scan_errors": scan_errors,
         "inventory_truncated": inventory_truncated,
         "file_list_truncated": file_list_truncated,
         "complete": (
-            len(python_paths) >= observed and not inventory_truncated and not file_list_truncated
+            len(python_paths) >= observed
+            and scan_errors == 0
+            and not inventory_truncated
+            and not file_list_truncated
         ),
     }
 

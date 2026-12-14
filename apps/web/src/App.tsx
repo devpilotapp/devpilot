@@ -12,6 +12,7 @@ type Analysis = {
     inventory: {
       root_path: string;
       files_scanned: number;
+      scan_errors?: number;
       language_counts: Record<string, number>;
       frameworks: string[];
       dependencies: Array<{ name: string; constraint: string; source: string }>;
@@ -24,6 +25,7 @@ type Analysis = {
       scope?: {
         python_files_selected: number;
         python_files_observed: number;
+        scan_errors?: number;
         inventory_truncated: boolean;
         file_list_truncated: boolean;
         complete: boolean;
@@ -64,7 +66,7 @@ function App() {
   const [repositories, setRepositories] = useState<Repository[]>([]);
   const [analyses, setAnalyses] = useState<Analysis[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
-  const [health, setHealth] = useState<"loading" | "online" | "offline">("loading");
+  const [health, setHealth] = useState<"loading" | "online" | "degraded" | "offline">("loading");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -93,7 +95,7 @@ function App() {
     else failures.push("analyses");
     if (agentResult.status === "fulfilled") setAgents(agentResult.value);
     else failures.push("agents");
-    setHealth(failures.length === results.length ? "offline" : "online");
+    setHealth(failures.length === results.length ? "offline" : failures.length ? "degraded" : "online");
     setError(failures.length ? `Some workspace data could not be refreshed: ${failures.join(", ")}.` : "");
   }, []);
 
@@ -156,7 +158,7 @@ function App() {
           <a className="nav-item" href="#analysis"><span>⌕</span> Analysis</a>
           <a className="nav-item" href="#agents"><span>✳</span> Agents</a>
         </nav>
-        <div className="sidebar-bottom"><div className={`connection ${health}`}><i /> API {health === "online" ? "connected" : health === "loading" ? "connecting" : "offline"}</div><small>Local-first · v0.1.0</small></div>
+        <div className="sidebar-bottom"><div className={`connection ${health}`}><i /> API {health === "online" ? "connected" : health === "loading" ? "connecting" : health === "degraded" ? "partially available" : "offline"}</div><small>Local-first · v0.1.0</small></div>
       </aside>
 
       <main className="main-content">
@@ -165,7 +167,7 @@ function App() {
           <div className="page-heading"><div><p className="eyebrow">DEVELOPMENT HEALTH</p><h1>Engineering overview</h1><p className="subheading">Evidence from your repositories, in one place.</p></div><button className="button primary" disabled={!selectedRepos.length || busy} onClick={() => selectedRepos[0] && analyze(selectedRepos[0].id)}><span>✦</span> Analyze repository</button></div>
           {error && <div className="alert error" role="alert">{error}</div>}{notice && <div className="alert success" role="status">{notice}</div>}
           {health === "offline" && <div className="alert warning">The API is not reachable. Start it with <code>uv run uvicorn devpilot.api.main:app --reload --app-dir packages/core</code>.</div>}
-          {activeAnalysis?.result.static_analysis.scope?.complete === false && <div className="alert warning" role="status">Coverage is incomplete: indexed paths include {activeAnalysis.result.static_analysis.scope.python_files_selected} of {activeAnalysis.result.static_analysis.scope.python_files_observed} Python files seen by the scanner. {activeAnalysis.result.static_analysis.scope.file_list_truncated ? "The returned file list hit its 2,000-path cap." : activeAnalysis.result.static_analysis.scope.inventory_truncated ? "The scan reached its configured file limit." : "Some inventory paths were unavailable."} Treat results as partial.</div>}
+          {activeAnalysis?.result.static_analysis.scope?.complete === false && <div className="alert warning" role="status">Coverage is incomplete: indexed paths include {activeAnalysis.result.static_analysis.scope.python_files_selected} of {activeAnalysis.result.static_analysis.scope.python_files_observed} Python files seen by the scanner. {activeAnalysis.result.static_analysis.scope.file_list_truncated ? "The returned file list hit its 2,000-path cap." : activeAnalysis.result.static_analysis.scope.inventory_truncated ? "The scan reached its configured file limit." : activeAnalysis.result.static_analysis.scope.scan_errors ? `The scanner reported ${activeAnalysis.result.static_analysis.scope.scan_errors} filesystem access errors.` : "Some inventory paths were unavailable."} Treat results as partial.</div>}
           <div className="metric-grid">
             <Metric label="Projects" value={projects.length} glyph="◫" hint="Created in this workspace" />
             <Metric label="Repositories" value={repositories.length} glyph="▤" hint="Locally registered" />

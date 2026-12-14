@@ -51,6 +51,16 @@ def test_agents_and_model_status_do_not_expose_credentials(client, monkeypatch):
     assert "not-for-response" not in str(model)
 
 
+def test_model_status_rejects_an_unsafe_provider_url(client, monkeypatch):
+    monkeypatch.setenv("OPENAI_COMPAT_BASE_URL", "http://example.com/v1")
+    monkeypatch.setenv("OPENAI_COMPAT_MODEL", "test-model")
+
+    response = client.get("/api/v1/models")
+
+    assert response.status_code == 200
+    assert response.json()["configured"] is False
+
+
 def test_model_analysis_requires_config_when_requested(client, tmp_path, monkeypatch):
     project = client.post("/api/v1/projects", json={"name": "p"}).json()
     repo = client.post(
@@ -74,6 +84,42 @@ def test_repository_registration_rejects_paths_outside_allowed_root(client, tmp_
             "/api/v1/repositories",
             json={"project_id": project["id"], "path": outside_root},
         )
+    assert response.status_code == 422
+    assert "allowed repository root" in response.json()["detail"]
+
+
+def test_analysis_rechecks_allowed_root_after_repository_path_changes(
+    client, tmp_path, monkeypatch
+):
+    from pathlib import Path
+
+    import devpilot.api.main as api
+    import pytest
+    from devpilot.intelligence.analysis import analyze_repository
+
+    repository_path = tmp_path / "sample"
+    repository_path.mkdir()
+    outside_path = tmp_path.parent / f"{tmp_path.name}-outside"
+    outside_path.mkdir()
+    project = client.post("/api/v1/projects", json={"name": "p"}).json()
+    repository = client.post(
+        "/api/v1/repositories",
+        json={"project_id": project["id"], "path": str(repository_path)},
+    ).json()
+
+    def swap_before_analysis(path, settings):
+        path = Path(path)
+        path.rename(tmp_path / "moved-repository")
+        try:
+            path.symlink_to(outside_path, target_is_directory=True)
+        except OSError:
+            pytest.skip("Symlink creation is unavailable")
+        return analyze_repository(path, settings)
+
+    monkeypatch.setattr(api, "analyze_repository", swap_before_analysis)
+
+    response = client.post("/api/v1/analyses", json={"repository_id": repository["id"]})
+
     assert response.status_code == 422
     assert "allowed repository root" in response.json()["detail"]
 
@@ -123,6 +169,25 @@ def test_github_transport_failures_return_bad_gateway(client, monkeypatch):
         response = client.get(path)
         assert response.status_code == 502
         assert response.json()["detail"] == "GitHub API request failed"
+
+
+def test_github_shape_failures_return_bad_gateway(client, monkeypatch):
+    import devpilot.api.main as api
+    from devpilot.services.github_client import GitHubResponseError
+
+    class MalformedGitHubClient:
+        async def _fail(self, *args, **kwargs):
+            raise GitHubResponseError("unexpected JSON shape")
+
+        repository = _fail
+        issues = _fail
+        pull_requests = _fail
+
+    monkeypatch.setattr(api, "GitHubClient", MalformedGitHubClient)
+    response = client.get("/api/v1/github/repos/example/project/issues")
+
+    assert response.status_code == 502
+    assert response.json()["detail"] == "GitHub API returned an unexpected response"
 
 
 def test_test_run_routes_match_openapi_contract(client):
