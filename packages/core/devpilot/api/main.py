@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from typing import Any
 
+import httpx
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -26,6 +27,13 @@ from devpilot.schemas import (
 from devpilot.services.github_client import GitHubClient
 from devpilot.services.model_gateway import ModelNotConfigured, OpenAICompatibleGateway
 from devpilot.services.sandbox import run_tests
+
+
+def _repository_path(path: str, settings: Settings):
+    try:
+        return resolve_repository(path, settings.allowed_repository_roots)
+    except RepositoryError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 def create_app(database: Database | None = None, settings: Settings | None = None) -> FastAPI:
@@ -71,10 +79,7 @@ def create_app(database: Database | None = None, settings: Settings | None = Non
         db: Database = request.app.state.database
         if not db.get_project(body.project_id):
             raise HTTPException(status_code=404, detail="Project not found")
-        try:
-            root = resolve_repository(body.path)
-        except RepositoryError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        root = _repository_path(body.path, request.app.state.settings)
         try:
             return db.create_repository(body.project_id, root.name, str(root))
         except Exception as exc:
@@ -96,8 +101,9 @@ def create_app(database: Database | None = None, settings: Settings | None = Non
         repository = db.get_repository(body.repository_id)
         if not repository:
             raise HTTPException(status_code=404, detail="Repository not found")
+        root = _repository_path(repository["path"], request.app.state.settings)
         try:
-            result = analyze_repository(repository["path"], request.app.state.settings)
+            result = analyze_repository(root, request.app.state.settings)
         except RepositoryError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         except OSError as exc:
@@ -123,8 +129,9 @@ def create_app(database: Database | None = None, settings: Settings | None = Non
         repository = db.get_repository(body.repository_id)
         if not repository:
             raise HTTPException(status_code=404, detail="Repository not found")
+        root = _repository_path(repository["path"], request.app.state.settings)
         result = run_tests(
-            repository["path"],
+            root,
             body.command,
             request.app.state.settings.sandbox_image,
         )
@@ -149,9 +156,10 @@ def create_app(database: Database | None = None, settings: Settings | None = Non
         repository = db.get_repository(body.repository_id)
         if not repository:
             raise HTTPException(status_code=404, detail="Repository not found")
+        root = _repository_path(repository["path"], request.app.state.settings)
         try:
             inventory = scan_repository(
-                repository["path"],
+                root,
                 request.app.state.settings.max_files,
                 request.app.state.settings.max_file_bytes,
             )
@@ -176,7 +184,7 @@ def create_app(database: Database | None = None, settings: Settings | None = Non
                 )
             except ModelNotConfigured as exc:
                 raise HTTPException(status_code=503, detail=str(exc)) from exc
-            except (ValueError, OSError) as exc:
+            except (httpx.HTTPError, ValueError, OSError) as exc:
                 raise HTTPException(
                     status_code=502, detail="Model provider request failed"
                 ) from exc
@@ -199,10 +207,8 @@ def create_app(database: Database | None = None, settings: Settings | None = Non
             return await GitHubClient().repository(owner, repo)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        except Exception as exc:
-            if getattr(exc, "response", None) is not None:
-                raise HTTPException(status_code=502, detail="GitHub API request failed") from exc
-            raise
+        except httpx.HTTPError as exc:
+            raise HTTPException(status_code=502, detail="GitHub API request failed") from exc
 
     @app.get("/api/v1/github/repos/{owner}/{repo}/issues")
     async def github_issues(owner: str, repo: str) -> list[dict[str, Any]]:
@@ -210,10 +216,8 @@ def create_app(database: Database | None = None, settings: Settings | None = Non
             return await GitHubClient().issues(owner, repo)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        except Exception as exc:
-            if getattr(exc, "response", None) is not None:
-                raise HTTPException(status_code=502, detail="GitHub API request failed") from exc
-            raise
+        except httpx.HTTPError as exc:
+            raise HTTPException(status_code=502, detail="GitHub API request failed") from exc
 
     @app.get("/api/v1/github/repos/{owner}/{repo}/pulls")
     async def github_pull_requests(owner: str, repo: str) -> list[dict[str, Any]]:
@@ -221,10 +225,8 @@ def create_app(database: Database | None = None, settings: Settings | None = Non
             return await GitHubClient().pull_requests(owner, repo)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        except Exception as exc:
-            if getattr(exc, "response", None) is not None:
-                raise HTTPException(status_code=502, detail="GitHub API request failed") from exc
-            raise
+        except httpx.HTTPError as exc:
+            raise HTTPException(status_code=502, detail="GitHub API request failed") from exc
 
     return app
 

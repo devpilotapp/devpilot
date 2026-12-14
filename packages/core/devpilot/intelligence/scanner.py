@@ -77,13 +77,26 @@ class RepositoryError(ValueError):
     """The repository path is invalid or cannot be safely inspected."""
 
 
-def resolve_repository(path: str | Path) -> Path:
+def resolve_repository(
+    path: str | Path, allowed_roots: tuple[str | Path, ...] | None = None
+) -> Path:
     try:
         root = Path(path).expanduser().resolve(strict=True)
     except (OSError, RuntimeError) as exc:
         raise RepositoryError("Repository path does not exist or cannot be resolved") from exc
     if not root.is_dir():
         raise RepositoryError("Repository path must be a directory")
+    if allowed_roots is not None:
+        for allowed_root in allowed_roots:
+            try:
+                resolved_allowed_root = Path(allowed_root).expanduser().resolve(strict=True)
+            except (OSError, RuntimeError):
+                continue
+            if resolved_allowed_root.is_dir() and (
+                root == resolved_allowed_root or resolved_allowed_root in root.parents
+            ):
+                return root
+        raise RepositoryError("Repository path must be inside an allowed repository root")
     return root
 
 

@@ -44,6 +44,7 @@ The current implementation deliberately avoids loading whole repositories into a
 ## Quick start (local development)
 
 ```bash
+mkdir -p repositories
 uv sync --extra dev
 uv run uvicorn devpilot.api.main:app --reload --app-dir packages/core
 ```
@@ -56,7 +57,7 @@ npm ci
 npm run dev
 ```
 
-Open <http://localhost:5173>. The API is at <http://localhost:8000>; interactive OpenAPI docs are at <http://localhost:8000/docs>. Create a project, register an absolute local path that the API process can read, then select **Analyze**. The current dashboard displays the latest saved inventory and Ruff results.
+Open <http://localhost:5173>. The API is at <http://localhost:8000>; interactive OpenAPI docs are at <http://localhost:8000/docs>. Create a project, register an absolute path inside `./repositories` (the default allowed root), then select **Analyze**. Set `DEVPILOT_ALLOWED_REPOSITORY_ROOTS` to a comma-separated list to use other directories. The dashboard proxies API requests through its own origin in both development and Docker Compose.
 
 ## Docker Compose
 
@@ -90,6 +91,7 @@ Copy `.env.example` to `.env` for local configuration; `.env` is ignored by Git.
 | `DEVPILOT_ANALYSIS_TIMEOUT_SECONDS` | Ruff time limit |
 | `DEVPILOT_SANDBOX_IMAGE` | Prebuilt isolated pytest image name |
 | `DEVPILOT_ALLOWED_ORIGINS` | Comma-separated browser origins allowed by the API |
+| `DEVPILOT_ALLOWED_REPOSITORY_ROOTS` | Comma-separated directories the API may register, scan, or test (defaults to `./repositories`) |
 | `OPENAI_COMPAT_BASE_URL` | Base URL ending in `/v1` for an OpenAI-compatible provider |
 | `OPENAI_COMPAT_API_KEY` | Optional provider token; never returned by API endpoints |
 | `OPENAI_COMPAT_MODEL` | Provider model identifier |
@@ -132,7 +134,7 @@ Backend tests cover repository scanning, secret redaction, issue retrieval, patc
 
 ## Security
 
-Read [SECURITY.md](SECURITY.md) and [the deployment/security model](docs/SECURITY.md). This is a local development tool, not a hardened hosted multi-user service. Keep the API on localhost, protect its SQLite file, and review Docker permissions before enabling sandbox execution. No credentials are bundled.
+Read [SECURITY.md](SECURITY.md) and [the deployment/security model](docs/SECURITY.md). This is a local development tool, not a hardened hosted multi-user service; it has no authentication. Keep the API on localhost, configure only repository roots you trust, protect its SQLite file, and review Docker permissions before enabling sandbox execution. No credentials are bundled.
 
 ## Contributing
 

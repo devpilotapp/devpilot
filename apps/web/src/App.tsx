@@ -28,18 +28,28 @@ type Analysis = {
 
 type Agent = { name: string; responsibility: string; max_input_chars: number };
 
-const API = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+const API = import.meta.env.VITE_API_BASE_URL ?? "";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API}${path}`, {
-    ...init,
-    headers: { "Content-Type": "application/json", ...init?.headers },
-  });
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    throw new Error(body.detail || `Request failed (${response.status})`);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20_000);
+  try {
+    const response = await fetch(`${API}${path}`, {
+      ...init,
+      signal: init?.signal ?? controller.signal,
+      headers: { "Content-Type": "application/json", ...init?.headers },
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      throw new Error(body.detail || `Request failed (${response.status})`);
+    }
+    return response.json() as Promise<T>;
+  } catch (cause) {
+    if (controller.signal.aborted) throw new Error("Request timed out after 20 seconds");
+    throw cause;
+  } finally {
+    clearTimeout(timeout);
   }
-  return response.json() as Promise<T>;
 }
 
 function App() {
@@ -58,22 +68,26 @@ function App() {
   const [activeAnalysis, setActiveAnalysis] = useState<Analysis | null>(null);
 
   const refresh = useCallback(async () => {
-    try {
-      const [p, r, a, availableAgents] = await Promise.all([
-        request<Project[]>("/api/v1/projects"),
-        request<Repository[]>("/api/v1/repositories"),
-        request<Analysis[]>("/api/v1/analyses?limit=200"),
-        request<Agent[]>("/api/v1/agents"),
-      ]);
-      setProjects(p);
-      setRepositories(r);
-      setAnalyses(a);
-      setAgents(availableAgents);
-      setHealth("online");
-      setSelectedProject((current) => current || p[0]?.id || "");
-    } catch {
-      setHealth("offline");
-    }
+    const results = await Promise.allSettled([
+      request<Project[]>("/api/v1/projects"),
+      request<Repository[]>("/api/v1/repositories"),
+      request<Analysis[]>("/api/v1/analyses?limit=200"),
+      request<Agent[]>("/api/v1/agents"),
+    ]);
+    const failures: string[] = [];
+    const [projectResult, repositoryResult, analysisResult, agentResult] = results;
+    if (projectResult.status === "fulfilled") {
+      setProjects(projectResult.value);
+      setSelectedProject((current) => current || projectResult.value[0]?.id || "");
+    } else failures.push("projects");
+    if (repositoryResult.status === "fulfilled") setRepositories(repositoryResult.value);
+    else failures.push("repositories");
+    if (analysisResult.status === "fulfilled") setAnalyses(analysisResult.value);
+    else failures.push("analyses");
+    if (agentResult.status === "fulfilled") setAgents(agentResult.value);
+    else failures.push("agents");
+    setHealth(failures.length === results.length ? "offline" : "online");
+    setError(failures.length ? `Some workspace data could not be refreshed: ${failures.join(", ")}.` : "");
   }, []);
 
   useEffect(() => { void refresh(); }, [refresh]);

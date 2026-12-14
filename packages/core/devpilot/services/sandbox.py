@@ -6,16 +6,22 @@ import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from devpilot.intelligence.scanner import resolve_repository
 
-ALLOWED_COMMANDS = {"python -m pytest", "python -m pytest -q", "pytest", "pytest -q"}
+COMMAND_ARGS = {
+    "python -m pytest": ("python", "-m", "pytest"),
+    "python -m pytest -q": ("python", "-m", "pytest", "-q"),
+    "pytest": ("pytest",),
+    "pytest -q": ("pytest", "-q"),
+}
 
 
 def run_tests(
     repository: str | Path, command: str, image: str, timeout_seconds: int = 300
 ) -> dict[str, Any]:
-    if command not in ALLOWED_COMMANDS:
+    if command not in COMMAND_ARGS:
         return {
             "status": "rejected",
             "exit_code": None,
@@ -69,11 +75,14 @@ def run_tests(
             "exit_code": None,
             "output": f"Sandbox image {image!r} is not installed; build it using docker/sandbox.Dockerfile first.",
         }
+    container_name = f"devpilot-test-{uuid4().hex}"
     try:
         result = subprocess.run(
             [
                 docker,
                 "run",
+                "--name",
+                container_name,
                 "--rm",
                 "--pull=never",
                 "--network=none",
@@ -90,10 +99,7 @@ def run_tests(
                 "--workdir",
                 "/workspace",
                 image,
-                "python",
-                "-m",
-                "pytest",
-                "-q",
+                *COMMAND_ARGS[command],
             ],
             stdin=subprocess.DEVNULL,
             capture_output=True,
@@ -103,7 +109,25 @@ def run_tests(
             shell=False,
         )
     except subprocess.TimeoutExpired as exc:
-        output = ((exc.stdout or "") + "\n" + (exc.stderr or ""))[-8000:]
+        stdout = exc.stdout or ""
+        stderr = exc.stderr or ""
+        if isinstance(stdout, bytes):
+            stdout = stdout.decode(errors="replace")
+        if isinstance(stderr, bytes):
+            stderr = stderr.decode(errors="replace")
+        output = (stdout + "\n" + stderr)[-8000:]
+        try:
+            subprocess.run(
+                [docker, "rm", "-f", container_name],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+                shell=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            pass
         return {"status": "timeout", "exit_code": None, "output": output}
     except OSError:
         return {

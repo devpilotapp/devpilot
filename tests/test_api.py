@@ -63,3 +63,63 @@ def test_model_analysis_requires_config_when_requested(client, tmp_path, monkeyp
         json={"repository_id": repo["id"], "title": "bug", "use_model": True},
     )
     assert response.status_code == 503
+
+
+def test_repository_registration_rejects_paths_outside_allowed_root(client, tmp_path):
+    import tempfile
+
+    project = client.post("/api/v1/projects", json={"name": "p"}).json()
+    with tempfile.TemporaryDirectory() as outside_root:
+        response = client.post(
+            "/api/v1/repositories",
+            json={"project_id": project["id"], "path": outside_root},
+        )
+    assert response.status_code == 422
+    assert "allowed repository root" in response.json()["detail"]
+
+
+def test_model_transport_failure_returns_bad_gateway(client, tmp_path, monkeypatch):
+    import devpilot.api.main as api
+    import httpx
+
+    project = client.post("/api/v1/projects", json={"name": "p"}).json()
+    repo = client.post(
+        "/api/v1/repositories", json={"project_id": project["id"], "path": str(tmp_path)}
+    ).json()
+
+    class FailingGateway:
+        configured = True
+
+        async def complete(self, system, user):
+            raise httpx.ConnectError("provider unreachable")
+
+    monkeypatch.setattr(api, "OpenAICompatibleGateway", FailingGateway)
+    response = client.post(
+        "/api/v1/issues/investigate",
+        json={"repository_id": repo["id"], "title": "bug", "use_model": True},
+    )
+    assert response.status_code == 502
+    assert response.json()["detail"] == "Model provider request failed"
+
+
+def test_github_transport_failures_return_bad_gateway(client, monkeypatch):
+    import devpilot.api.main as api
+    import httpx
+
+    class FailingGitHubClient:
+        async def _fail(self, *args, **kwargs):
+            raise httpx.ConnectError("GitHub unreachable")
+
+        repository = _fail
+        issues = _fail
+        pull_requests = _fail
+
+    monkeypatch.setattr(api, "GitHubClient", FailingGitHubClient)
+    for path in (
+        "/api/v1/github/repos/example/project",
+        "/api/v1/github/repos/example/project/issues",
+        "/api/v1/github/repos/example/project/pulls",
+    ):
+        response = client.get(path)
+        assert response.status_code == 502
+        assert response.json()["detail"] == "GitHub API request failed"

@@ -6,6 +6,7 @@ services:
     environment:
       DEVPILOT_DB_PATH: /data/devpilot.sqlite3
       DEVPILOT_ALLOWED_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
+      DEVPILOT_ALLOWED_REPOSITORY_ROOTS: /repos
       DEVPILOT_MAX_FILES: 10000
     ports:
       - "127.0.0.1:8000:8000"
