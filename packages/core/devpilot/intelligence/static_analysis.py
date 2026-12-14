@@ -2,43 +2,93 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
+import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
 RUFF_RULESET = ["E4", "E7", "E9", "F4", "F5", "F6", "F7", "F8"]
 
 
-def run_ruff(root: Path, inventory: dict[str, Any], timeout_seconds: int = 20) -> dict[str, Any]:
+def _ruff_command() -> list[str] | None:
     executable = shutil.which("ruff")
-    if not executable:
+    if executable:
+        return [executable]
+
+    executable_name = "ruff.exe" if os.name == "nt" else "ruff"
+    candidate = Path(sys.executable).resolve().parent / executable_name
+    if candidate.is_file():
+        return [str(candidate)]
+
+    if importlib.util.find_spec("ruff") is not None:
+        return [sys.executable, "-m", "ruff"]
+    return None
+
+
+def _analysis_scope(inventory: dict[str, Any], python_paths: list[str]) -> dict[str, Any]:
+    language_counts = inventory.get("language_counts", {})
+    observed = (
+        language_counts.get("Python", len(python_paths))
+        if isinstance(language_counts, dict)
+        else len(python_paths)
+    )
+    if not isinstance(observed, int) or observed < 0:
+        observed = len(python_paths)
+    inventory_truncated = bool(inventory.get("truncated"))
+    file_list_truncated = bool(inventory.get("file_list_truncated"))
+    return {
+        "python_files_selected": len(python_paths),
+        "python_files_observed": observed,
+        "inventory_truncated": inventory_truncated,
+        "file_list_truncated": file_list_truncated,
+        "complete": (
+            len(python_paths) >= observed and not inventory_truncated and not file_list_truncated
+        ),
+    }
+
+
+def run_ruff(root: Path, inventory: dict[str, Any], timeout_seconds: int = 20) -> dict[str, Any]:
+    python_paths = [
+        item["path"]
+        for item in inventory.get("files", [])
+        if item["path"].lower().endswith((".py", ".pyi"))
+    ]
+    scope = _analysis_scope(inventory, python_paths)
+    if not python_paths:
+        message = (
+            "Python files were detected but are not present in the bounded file manifest."
+            if scope["python_files_observed"]
+            else "No Python files found."
+        )
+        return {
+            "tool": "ruff",
+            "status": "skipped",
+            "findings": [],
+            "message": message,
+            "scope": scope,
+        }
+
+    command = _ruff_command()
+    if not command:
         return {
             "tool": "ruff",
             "status": "unavailable",
             "findings": [],
             "message": "Install DevPilot's development extras or add Ruff to PATH.",
+            "scope": scope,
         }
-    python_paths = [
-        item["path"]
-        for item in inventory.get("files", [])
-        if item["path"].endswith((".py", ".pyi"))
-    ]
-    if not python_paths:
-        return {
-            "tool": "ruff",
-            "status": "skipped",
-            "findings": [],
-            "message": "No Python files found.",
-        }
+
     all_findings: list[dict[str, Any]] = []
     chunks = [python_paths[index : index + 100] for index in range(0, len(python_paths), 100)]
     for chunk in chunks:
         try:
             result = subprocess.run(
                 [
-                    executable,
+                    *command,
                     "check",
                     "--isolated",
                     "--select",
@@ -55,7 +105,7 @@ def run_ruff(root: Path, inventory: dict[str, Any], timeout_seconds: int = 20) -
                 timeout=timeout_seconds,
                 check=False,
                 shell=False,
-                env={"PATH": str(Path(executable).parent), "HOME": str(root)},
+                env={"PATH": str(Path(command[0]).resolve().parent), "HOME": str(root)},
             )
         except subprocess.TimeoutExpired:
             return {
@@ -63,6 +113,7 @@ def run_ruff(root: Path, inventory: dict[str, Any], timeout_seconds: int = 20) -
                 "status": "timeout",
                 "findings": all_findings[:1000],
                 "message": "Ruff exceeded its time limit.",
+                "scope": scope,
             }
         except OSError:
             return {
@@ -70,6 +121,16 @@ def run_ruff(root: Path, inventory: dict[str, Any], timeout_seconds: int = 20) -
                 "status": "error",
                 "findings": all_findings[:1000],
                 "message": "Ruff could not be started.",
+                "scope": scope,
+            }
+        if result.returncode not in (0, 1):
+            return {
+                "tool": "ruff",
+                "status": "error",
+                "exit_code": result.returncode,
+                "findings": all_findings[:1000],
+                "message": "Ruff failed to analyze the selected files.",
+                "scope": scope,
             }
         try:
             findings = json.loads(result.stdout or "[]")
@@ -79,6 +140,7 @@ def run_ruff(root: Path, inventory: dict[str, Any], timeout_seconds: int = 20) -
                 "status": "error",
                 "findings": all_findings[:1000],
                 "message": "Ruff returned invalid JSON.",
+                "scope": scope,
             }
         for finding in findings:
             all_findings.append(
@@ -98,4 +160,5 @@ def run_ruff(root: Path, inventory: dict[str, Any], timeout_seconds: int = 20) -
         "findings": all_findings[:1000],
         "files_checked": len(python_paths),
         "truncated": len(all_findings) > 1000,
+        "scope": scope,
     }

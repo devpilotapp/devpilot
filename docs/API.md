@@ -11,7 +11,7 @@ Interactive OpenAPI schema is served by the running API at `/docs`; raw schema i
 | GET, POST | `/api/v1/repositories` | List/register local directories |
 | GET, POST | `/api/v1/analyses` | List/run and persist repository analysis |
 | GET | `/api/v1/analyses/{analysis_id}` | Read a saved analysis |
-| GET, POST | `/api/v1/tests` | List test runs |
+| GET | `/api/v1/tests` | List test runs |
 | POST | `/api/v1/tests/run` | Run the fixed Docker pytest sandbox |
 | POST | `/api/v1/issues/investigate` | Lexical evidence retrieval and optional model analysis |
 | GET | `/api/v1/agents` | List role names, limits, responsibilities |

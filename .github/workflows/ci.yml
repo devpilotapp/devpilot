@@ -11,6 +11,10 @@ concurrency:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -18,13 +22,15 @@ jobs:
           enable-cache: true
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
-      - run: uv sync --extra dev
-      - run: uv run ruff check packages/core tests
-      - run: uv run ruff format --check packages/core tests
-      - run: uv run pytest --cov=devpilot --cov-report=term-missing
-      - run: uv export --locked --extra dev --no-emit-project -o /tmp/devpilot-audit-requirements.txt
-      - run: uv run pip-audit -r /tmp/devpilot-audit-requirements.txt --strict
+          python-version: ${{ matrix.python-version }}
+      - run: uv sync --python "${{ matrix.python-version }}" --extra dev
+      - run: uv run --python "${{ matrix.python-version }}" ruff check packages/core tests
+      - run: uv run --python "${{ matrix.python-version }}" ruff format --check packages/core tests
+      - run: uv run --python "${{ matrix.python-version }}" pytest --cov=devpilot --cov-report=term-missing
+      - run: uv export --python "${{ matrix.python-version }}" --locked --extra dev --no-emit-project -o /tmp/devpilot-audit-requirements.txt
+        if: matrix.python-version == '3.12'
+      - run: uv run --python "${{ matrix.python-version }}" pip-audit -r /tmp/devpilot-audit-requirements.txt --strict
+        if: matrix.python-version == '3.12'
   frontend:
     runs-on: ubuntu-latest
     steps:

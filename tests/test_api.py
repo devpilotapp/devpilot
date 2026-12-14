@@ -123,3 +123,10 @@ def test_github_transport_failures_return_bad_gateway(client, monkeypatch):
         response = client.get(path)
         assert response.status_code == 502
         assert response.json()["detail"] == "GitHub API request failed"
+
+
+def test_test_run_routes_match_openapi_contract(client):
+    schema = client.get("/openapi.json").json()
+
+    assert set(schema["paths"]["/api/v1/tests"]) == {"get"}
+    assert set(schema["paths"]["/api/v1/tests/run"]) == {"post"}

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import ipaddress
 import os
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -26,15 +28,40 @@ class OpenAICompatibleGateway:
     def configured(self) -> bool:
         return bool(self.base_url and self.model)
 
+    def _validate_base_url(self) -> None:
+        try:
+            parsed = urlsplit(self.base_url)
+            hostname = parsed.hostname
+            _ = parsed.port  # Accessing port validates malformed port values.
+        except ValueError as exc:
+            raise ValueError("Model provider URL is invalid") from exc
+
+        has_credentials = parsed.username is not None or parsed.password is not None
+        if not hostname or has_credentials or parsed.query or parsed.fragment:
+            raise ValueError(
+                "Model provider URL must be a base URL without credentials or query data"
+            )
+
+        if parsed.scheme == "https":
+            return
+        if parsed.scheme == "http":
+            is_loopback = hostname == "localhost"
+            if not is_loopback:
+                try:
+                    is_loopback = ipaddress.ip_address(hostname).is_loopback
+                except ValueError:
+                    is_loopback = False
+            if is_loopback:
+                return
+
+        raise ValueError("Model provider URL must use HTTPS, or loopback HTTP for a local provider")
+
     async def complete(self, system: str, user: str, timeout: float = 20.0) -> dict[str, Any]:
         if not self.configured:
             raise ModelNotConfigured(
                 "Configure OPENAI_COMPAT_BASE_URL and OPENAI_COMPAT_MODEL to enable model-assisted tasks."
             )
-        if not self.base_url.startswith(("https://", "http://localhost", "http://127.0.0.1")):
-            raise ValueError(
-                "Model provider URL must use HTTPS, or loopback HTTP for a local provider"
-            )
+        self._validate_base_url()
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"

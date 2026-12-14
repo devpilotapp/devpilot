@@ -71,6 +71,7 @@ LANGUAGE_SUFFIXES = {
     ".mdx": "Markdown",
 }
 DEPENDENCY_FILES = {"pyproject.toml", "requirements.txt", "package.json", "go.mod", "Cargo.toml"}
+MAX_REPORTED_FILES = 2000
 
 
 class RepositoryError(ValueError):
@@ -295,6 +296,7 @@ def scan_repository(
     directory_counts = Counter(
         str(Path(rel).parent) for rel in paths if Path(rel).parent != Path(".")
     )
+    reported_files = files[:MAX_REPORTED_FILES]
     return {
         "root_name": root.name,
         "root_path": str(root),
@@ -307,7 +309,10 @@ def scan_repository(
         "frameworks": _frameworks(root, paths),
         "dependencies": _dependencies(root),
         "directories": [{"path": p, "files": n} for p, n in directory_counts.most_common(200)],
-        "files": files[:2000],
+        "files": reported_files,
+        "files_reported": len(reported_files),
+        "file_list_limit": MAX_REPORTED_FILES,
+        "file_list_truncated": len(files) > MAX_REPORTED_FILES,
         "import_graph": _python_import_graph(root, python_files),
         "limits": {"max_files": max_files, "max_file_bytes": max_file_bytes},
     }

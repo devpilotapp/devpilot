@@ -11,6 +11,7 @@ DevPilot is a local-first MVP for inspecting a codebase, running deterministic s
 - Create local projects and register repository directories through a versioned REST API.
 - Inventory bounded file trees, identify common languages/framework markers, read dependency manifests, and extract basic Python import relationships.
 - Run Ruff on Python files using an isolated, explicit `E4/E7/E9/F4–F8` ruleset and store results with tool status and execution evidence. A missing Ruff installation is reported as `unavailable`, never as a clean scan.
+- Distinguish the total scan count from the bounded 2,000-path file manifest; Ruff reports when its Python input scope may be partial.
 - Inspect a bug report using lexical source retrieval and produce reproduction/test plans explicitly labeled as hypotheses or plans.
 - Expose ten separately implemented agent roles with distinct, testable responsibilities.
 - Fetch public GitHub repository metadata, open issues, and open pull requests through read-only REST calls. `GITHUB_TOKEN` is optional for private repositories or higher API limits.
@@ -97,7 +98,7 @@ Copy `.env.example` to `.env` for local configuration; `.env` is ignored by Git.
 | `OPENAI_COMPAT_MODEL` | Provider model identifier |
 | `GITHUB_TOKEN` | Optional token for read-only GitHub REST requests |
 
-Model analysis is opt-in per issue request. For remote providers, DevPilot requires HTTPS; loopback HTTP is allowed for local model servers. When enabled, issue text and matched source excerpts are sent to that provider. Provider retention and privacy controls are outside DevPilot.
+Model analysis is opt-in per issue request. For remote providers, DevPilot requires HTTPS; HTTP is allowed only for exact loopback hosts (`localhost`, loopback IP addresses). URLs containing credentials, query strings, or fragments are rejected. When enabled, issue text and matched source excerpts are sent to that provider. Provider retention and privacy controls are outside DevPilot.
 
 ## API examples
 
@@ -114,7 +115,7 @@ The project and repository endpoints return numeric IDs. Use the API docs for re
 - `GET, POST /api/v1/projects`
 - `GET, POST /api/v1/repositories`
 - `GET, POST /api/v1/analyses` and `GET /api/v1/analyses/{id}`
-- `GET, POST /api/v1/tests` and `POST /api/v1/tests/run`
+- `GET /api/v1/tests` and `POST /api/v1/tests/run`
 - `POST /api/v1/issues/investigate`
 - `GET /api/v1/agents`, `GET /api/v1/models`
 - `GET /api/v1/github/repos/{owner}/{repo}`, `/issues`, and `/pulls`

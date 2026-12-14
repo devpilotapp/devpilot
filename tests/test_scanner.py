@@ -37,6 +37,19 @@ def test_scan_respects_file_count_limit(tmp_path):
     assert report["truncated"] is True
 
 
+def test_scan_marks_bounded_file_manifest_as_truncated(tmp_path):
+    for index in range(2001):
+        (tmp_path / f"{index:04}.txt").touch()
+
+    report = scan_repository(tmp_path, max_files=3000)
+
+    assert report["files_scanned"] == 2001
+    assert report["files_reported"] == 2000
+    assert report["file_list_limit"] == 2000
+    assert report["file_list_truncated"] is True
+    assert report["truncated"] is False
+
+
 def test_rejects_non_directory(tmp_path):
     file_path = tmp_path / "not-a-repository"
     file_path.write_text("x")

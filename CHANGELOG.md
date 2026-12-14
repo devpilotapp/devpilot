@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Restrict cleartext model-provider requests to exact loopback hosts and reject credential-bearing or malformed provider URLs.
+- Report when large-repository file manifests are capped and expose partial Ruff coverage in the dashboard.
+- Discover Ruff from the active Python environment when its executable is not on `PATH`, and align test-route documentation with OpenAPI.
+- Preserve non-lint Ruff process failures as error states instead of reporting an apparently completed analysis.
+
 ## 0.1.0 — Initial MVP
 
 - Added local project and repository registration, bounded repository inventory, dependency/language/framework detection, and Python import relationships.

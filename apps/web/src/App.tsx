@@ -21,6 +21,13 @@ type Analysis = {
       tool: string;
       status: string;
       message?: string;
+      scope?: {
+        python_files_selected: number;
+        python_files_observed: number;
+        inventory_truncated: boolean;
+        file_list_truncated: boolean;
+        complete: boolean;
+      };
       findings: Array<{ code: string; message: string; path: string; row: number }>;
     };
   };
@@ -158,6 +165,7 @@ function App() {
           <div className="page-heading"><div><p className="eyebrow">DEVELOPMENT HEALTH</p><h1>Engineering overview</h1><p className="subheading">Evidence from your repositories, in one place.</p></div><button className="button primary" disabled={!selectedRepos.length || busy} onClick={() => selectedRepos[0] && analyze(selectedRepos[0].id)}><span>✦</span> Analyze repository</button></div>
           {error && <div className="alert error" role="alert">{error}</div>}{notice && <div className="alert success" role="status">{notice}</div>}
           {health === "offline" && <div className="alert warning">The API is not reachable. Start it with <code>uv run uvicorn devpilot.api.main:app --reload --app-dir packages/core</code>.</div>}
+          {activeAnalysis?.result.static_analysis.scope?.complete === false && <div className="alert warning" role="status">Coverage is incomplete: indexed paths include {activeAnalysis.result.static_analysis.scope.python_files_selected} of {activeAnalysis.result.static_analysis.scope.python_files_observed} Python files seen by the scanner. {activeAnalysis.result.static_analysis.scope.file_list_truncated ? "The returned file list hit its 2,000-path cap." : activeAnalysis.result.static_analysis.scope.inventory_truncated ? "The scan reached its configured file limit." : "Some inventory paths were unavailable."} Treat results as partial.</div>}
           <div className="metric-grid">
             <Metric label="Projects" value={projects.length} glyph="◫" hint="Created in this workspace" />
             <Metric label="Repositories" value={repositories.length} glyph="▤" hint="Locally registered" />
