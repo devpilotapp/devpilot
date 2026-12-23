@@ -12,12 +12,15 @@ DevPilot is a local-first MVP for inspecting a codebase, running deterministic s
 - Inventory bounded file trees, identify common languages/framework markers, read dependency manifests, and extract basic Python import relationships. Root and nested `.gitignore` files are honored, including negated patterns; built-in generated-directory and secret-file exclusions remain in force.
 - Run Ruff on Python files using an isolated, explicit `E4/E7/E9/F4–F8` ruleset and store results with tool status and execution evidence. A missing Ruff installation is reported as `unavailable`, never as a clean scan.
 - Distinguish the total scan count from the bounded 2,000-path file manifest; Ruff reports when its Python input scope may be partial.
+- Produce bounded code-quality insights from up to 1,000 inventoried source files and 20 MiB: line metrics, Python function/class counts, estimated high-complexity hotspots, TODO/FIXME/HACK/XXX markers, and dependency constraint summaries. Coverage is explicitly marked `partial` when limits, unreadable files, oversized files, or Python parse errors prevent a complete pass.
+- Detect selected credential-like patterns without returning matched values. Findings include only rule, location, severity, and a redaction notice; these are heuristic signals, not proof that a secret is active.
+- Filter saved findings by category or severity, and compare the latest two saved scans for file, language, dependency, lint, quality-finding, and code-metric changes.
 - Inspect a bug report using lexical source retrieval and produce reproduction/test plans explicitly labeled as hypotheses or plans.
 - Expose ten separately implemented agent roles with distinct, testable responsibilities.
 - Fetch public GitHub repository metadata, open issues, and open pull requests through read-only REST calls. `GITHUB_TOKEN` is optional for private repositories or higher API limits.
 - Optionally call one OpenAI-compatible chat endpoint (including a compatible local provider) when the operator explicitly enables model analysis.
 - Offer a strictly allowlisted pytest runner that uses Docker with no network, read-only repository mounts, resource limits, dropped capabilities, and no host fallback.
-- Use a responsive React dashboard to create projects, connect a directory, run analyses, inspect findings, and revisit saved results.
+- Use a responsive React dashboard to create projects, connect a directory, run analyses, inspect quality/security/backlog signals, compare recent scans, and revisit saved results.
 
 The current implementation uses SQLite for a single local workspace. It has no user accounts or multi-tenant authorization.
 
@@ -115,6 +118,9 @@ The project and repository endpoints return numeric IDs. Use the API docs for re
 - `GET, POST /api/v1/projects`
 - `GET, POST /api/v1/repositories`
 - `GET, POST /api/v1/analyses` and `GET /api/v1/analyses/{id}`
+- `GET /api/v1/analyses/{id}/insights`
+- `GET /api/v1/analyses/{id}/findings?category=security&severity=high&limit=50` (all filters optional; limit is 1–500)
+- `GET /api/v1/repositories/{id}/compare` (requires at least two saved analyses for the repository)
 - `GET /api/v1/tests` and `POST /api/v1/tests/run`
 - `POST /api/v1/issues/investigate`
 - `GET /api/v1/agents`, `GET /api/v1/models`
@@ -131,7 +137,7 @@ uv run pytest --cov=devpilot --cov-report=term-missing
 (cd apps/web && npm ci && npm run build)
 ```
 
-Backend tests cover repository scanning, secret redaction, issue retrieval, patch path validation, API persistence, model configuration, GitHub request shaping, and Docker-unavailable behavior. The frontend is production-build checked; a dedicated browser/e2e suite is not yet included. Security/dependency checks are configured in GitHub Actions with `pip-audit`. Results in the README are not pre-filled: run the commands to obtain them in your environment.
+Backend tests cover repository scanning, secret redaction, bounded quality metrics and credential signals, scan comparisons, API filters and persistence, issue retrieval, patch path validation, model configuration, GitHub request shaping, and Docker-unavailable behavior. The frontend is production-build checked; a dedicated browser/e2e suite is not yet included. Security/dependency checks are configured in GitHub Actions with `pip-audit`. Results in the README are not pre-filled: run the commands to obtain them in your environment.
 
 ## Security
 
