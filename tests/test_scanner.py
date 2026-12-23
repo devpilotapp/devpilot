@@ -42,11 +42,40 @@ def test_scan_ignores_generated_and_secret_files(tmp_path):
     (tmp_path / ".git" / "config").write_text("x")
     (tmp_path / "node_modules").mkdir()
     (tmp_path / "node_modules" / "a.js").write_text("x")
+    (tmp_path / ".gitignore").write_text("!.env\n")
     (tmp_path / ".env").write_text("API_KEY=do-not-index")
     (tmp_path / "app.py").write_text("print('ok')")
     report = scan_repository(tmp_path)
-    assert [item["path"] for item in report["files"]] == ["app.py"]
+    paths = {item["path"] for item in report["files"]}
+    assert paths == {".gitignore", "app.py"}
+    assert ".env" not in paths
     assert report["ignored_files"] >= 1
+
+
+def test_scan_respects_root_and_nested_gitignore_rules(tmp_path):
+    (tmp_path / ".gitignore").write_text("dist/\n*.log\n!logs/keep.log\n")
+    (tmp_path / "dist").mkdir()
+    (tmp_path / "dist" / "bundle.js").write_text("generated")
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "logs" / "drop.log").write_text("ignored")
+    (tmp_path / "logs" / "keep.log").write_text("included by negation")
+    source = tmp_path / "src"
+    source.mkdir()
+    (source / ".gitignore").write_text("*.tmp\n!keep.tmp\n")
+    (source / "drop.tmp").write_text("ignored")
+    (source / "keep.tmp").write_text("included by nested negation")
+    (source / "main.py").write_text("print('ok')")
+
+    report = scan_repository(tmp_path)
+    paths = {item["path"] for item in report["files"]}
+
+    assert "dist/bundle.js" not in paths
+    assert "logs/drop.log" not in paths
+    assert "logs/keep.log" in paths
+    assert "src/drop.tmp" not in paths
+    assert "src/keep.tmp" in paths
+    assert "src/main.py" in paths
+    assert report["ignored_files"] >= 2
 
 
 def test_scan_respects_file_count_limit(tmp_path):
