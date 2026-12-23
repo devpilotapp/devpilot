@@ -16,6 +16,7 @@ from devpilot.agents.roles import (
 from devpilot.config import Settings
 from devpilot.db import Database
 from devpilot.intelligence.analysis import analyze_repository
+from devpilot.intelligence.comparison import compare_analyses
 from devpilot.intelligence.scanner import RepositoryError, resolve_repository, scan_repository
 from devpilot.schemas import (
     AnalysisCreate,
@@ -115,6 +116,74 @@ def create_app(database: Database | None = None, settings: Settings | None = Non
         request: Request, limit: int = Query(default=50, ge=1, le=200)
     ) -> list[dict[str, Any]]:
         return request.app.state.database.list_analyses(limit)
+
+    @app.get("/api/v1/analyses/{analysis_id}/insights")
+    def get_analysis_insights(analysis_id: int, request: Request) -> dict[str, Any]:
+        analysis = request.app.state.database.get_analysis(analysis_id)
+        if not analysis:
+            raise HTTPException(status_code=404, detail="Analysis not found")
+        quality = analysis["result"].get("code_quality")
+        if not isinstance(quality, dict):
+            quality = {"status": "unavailable", "findings": [], "metrics": {}}
+        return {"analysis_id": analysis_id, **quality}
+
+    @app.get("/api/v1/analyses/{analysis_id}/findings")
+    def get_analysis_findings(
+        analysis_id: int,
+        request: Request,
+        category: str | None = Query(default=None, max_length=40),
+        severity: str | None = Query(default=None, max_length=20),
+        limit: int = Query(default=100, ge=1, le=500),
+    ) -> dict[str, Any]:
+        analysis = request.app.state.database.get_analysis(analysis_id)
+        if not analysis:
+            raise HTTPException(status_code=404, detail="Analysis not found")
+        result = analysis["result"]
+        static = result.get("static_analysis", {})
+        quality = result.get("code_quality", {})
+        findings = []
+        if isinstance(static, dict):
+            for item in static.get("findings", []):
+                if isinstance(item, dict):
+                    findings.append(
+                        {
+                            "source": "ruff",
+                            "category": "lint",
+                            "severity": item.get("severity", "warning"),
+                            "rule": item.get("code", "ruff"),
+                            "path": item.get("path", ""),
+                            "line": item.get("row", 0),
+                            "message": item.get("message", ""),
+                        }
+                    )
+        if isinstance(quality, dict):
+            for item in quality.get("findings", []):
+                if isinstance(item, dict):
+                    findings.append({"source": "quality", **item})
+        filtered = [
+            item
+            for item in findings
+            if (category is None or item.get("category") == category)
+            and (severity is None or item.get("severity") == severity)
+        ]
+        return {
+            "analysis_id": analysis_id,
+            "total": len(filtered),
+            "returned": min(len(filtered), limit),
+            "truncated": len(filtered) > limit
+            or (isinstance(quality, dict) and bool(quality.get("findings_truncated"))),
+            "findings": filtered[:limit],
+        }
+
+    @app.get("/api/v1/repositories/{repository_id}/compare")
+    def compare_repository_analyses(repository_id: int, request: Request) -> dict[str, Any]:
+        db: Database = request.app.state.database
+        if not db.get_repository(repository_id):
+            raise HTTPException(status_code=404, detail="Repository not found")
+        recent = db.list_analyses(limit=2, repository_id=repository_id)
+        if len(recent) < 2:
+            raise HTTPException(status_code=409, detail="At least two saved analyses are required")
+        return compare_analyses(recent[1], recent[0])
 
     @app.get("/api/v1/analyses/{analysis_id}")
     def get_analysis(analysis_id: int, request: Request) -> dict[str, Any]:
