@@ -123,11 +123,19 @@ class Database:
             row = connection.execute("SELECT * FROM analyses WHERE id=?", (analysis_id,)).fetchone()
             return self._analysis_row(row) if row else None
 
-    def list_analyses(self, limit: int = 50) -> list[dict[str, Any]]:
+    def list_analyses(
+        self, limit: int = 50, repository_id: int | None = None
+    ) -> list[dict[str, Any]]:
         with self.connect() as connection:
-            rows = connection.execute(
-                "SELECT * FROM analyses ORDER BY id DESC LIMIT ?", (limit,)
-            ).fetchall()
+            if repository_id is None:
+                rows = connection.execute(
+                    "SELECT * FROM analyses ORDER BY id DESC LIMIT ?", (limit,)
+                ).fetchall()
+            else:
+                rows = connection.execute(
+                    "SELECT * FROM analyses WHERE repository_id=? ORDER BY id DESC LIMIT ?",
+                    (repository_id, limit),
+                ).fetchall()
             return [self._analysis_row(row) for row in rows]
 
     def create_test_run(
