@@ -9,7 +9,7 @@ DevPilot is a local-first MVP for inspecting a codebase, running deterministic s
 ## What works today
 
 - Create local projects and register repository directories through a versioned REST API.
-- Inventory bounded file trees, identify common languages/framework markers, read dependency manifests, and extract basic Python import relationships.
+- Inventory bounded file trees, identify common languages/framework markers, read dependency manifests, and extract basic Python import relationships. Root and nested `.gitignore` files are honored, including negated patterns; built-in generated-directory and secret-file exclusions remain in force.
 - Run Ruff on Python files using an isolated, explicit `E4/E7/E9/F4–F8` ruleset and store results with tool status and execution evidence. A missing Ruff installation is reported as `unavailable`, never as a clean scan.
 - Distinguish the total scan count from the bounded 2,000-path file manifest; Ruff reports when its Python input scope may be partial.
 - Inspect a bug report using lexical source retrieval and produce reproduction/test plans explicitly labeled as hypotheses or plans.

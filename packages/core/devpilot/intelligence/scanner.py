@@ -11,6 +11,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from pathspec import GitIgnoreSpec
+
 DEFAULT_IGNORES = {
     ".git",
     ".hg",
@@ -72,6 +74,7 @@ LANGUAGE_SUFFIXES = {
 }
 DEPENDENCY_FILES = {"pyproject.toml", "requirements.txt", "package.json", "go.mod", "Cargo.toml"}
 MAX_REPORTED_FILES = 2000
+MAX_GITIGNORE_BYTES = 1_048_576
 
 
 class RepositoryError(ValueError):
@@ -253,6 +256,21 @@ def _python_import_graph(root: Path, python_files: list[str]) -> list[dict[str, 
     return [{"source": src, "target": dst} for src, dst in sorted(edges)[:2000]]
 
 
+def _is_gitignored(path: str, is_directory: bool, specs: list[tuple[str, GitIgnoreSpec]]) -> bool:
+    ignored = False
+    for scope, spec in specs:
+        if scope and path != scope and not path.startswith(f"{scope}/"):
+            continue
+        relative = path[len(scope) :].lstrip("/") if scope else path
+        if not relative:
+            continue
+        candidate = f"{relative}/" if is_directory else relative
+        result = spec.check_file(candidate)
+        if result.include is not None:
+            ignored = result.include
+    return ignored
+
+
 def scan_repository(
     path: str | Path,
     max_files: int = 10_000,
@@ -265,6 +283,7 @@ def scan_repository(
     ignored_count = 0
     scan_errors = 0
     truncated = False
+    ignore_specs_by_dir: dict[str, list[tuple[str, GitIgnoreSpec]]] = {"": []}
 
     def record_walk_error(_error: OSError) -> None:
         nonlocal scan_errors
@@ -274,11 +293,39 @@ def scan_repository(
         root, topdown=True, followlinks=False, onerror=record_walk_error
     ):
         current_path = Path(current)
-        dirs[:] = sorted(
-            name
-            for name in dirs
-            if name not in DEFAULT_IGNORES and not (current_path / name).is_symlink()
-        )
+        relative_dir = current_path.relative_to(root).as_posix()
+        if relative_dir == ".":
+            relative_dir = ""
+        current_specs = ignore_specs_by_dir.get(relative_dir, [])
+        ignore_file = current_path / ".gitignore"
+        if ignore_file.is_file() and not ignore_file.is_symlink():
+            try:
+                if ignore_file.stat(follow_symlinks=False).st_size > MAX_GITIGNORE_BYTES:
+                    scan_errors += 1
+                else:
+                    contents = ignore_file.read_text(encoding="utf-8")
+                    current_specs = [
+                        *current_specs,
+                        (
+                            relative_dir,
+                            GitIgnoreSpec.from_lines("gitwildmatch", contents.splitlines()),
+                        ),
+                    ]
+            except (OSError, UnicodeError):
+                scan_errors += 1
+
+        kept_dirs = []
+        for name in sorted(dirs):
+            directory = current_path / name
+            rel = directory.relative_to(root).as_posix()
+            if (
+                name not in DEFAULT_IGNORES
+                and not directory.is_symlink()
+                and not _is_gitignored(rel, True, current_specs)
+            ):
+                kept_dirs.append(name)
+                ignore_specs_by_dir[rel] = current_specs
+        dirs[:] = kept_dirs
         for name in sorted(names):
             item = current_path / name
             if (
@@ -295,6 +342,9 @@ def scan_repository(
             except OSError:
                 ignored_count += 1
                 scan_errors += 1
+                continue
+            if _is_gitignored(rel, False, current_specs):
+                ignored_count += 1
                 continue
             if not item.is_file() or stat.st_size > max_file_bytes:
                 ignored_count += 1
