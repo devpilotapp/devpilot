@@ -5,6 +5,8 @@
 - Local projects/repository registration, bounded file inventory with root/nested `.gitignore` support, language/framework/dependency detection, basic Python import relationships, Ruff analysis, SQLite persistence, responsive dashboard, and OpenAPI docs.
 - Ten distinct bounded agent roles, deterministic lexical issue retrieval, hypothesis/test planning, and patch-path safety validation.
 - Read-only GitHub metadata/issues/PRs; opt-in OpenAI-compatible model gateway; Docker-only pytest adapter with no host fallback.
+- Bounded quality insights for code metrics, Python complexity, backlog markers, dependency constraints, and heuristic credential patterns with redacted values; partial coverage is explicit.
+- Filterable persisted findings and deterministic comparison of the latest two saved analyses, surfaced in the responsive dashboard.
 - CI workflow, docs, templates, license, and starter tests.
 
 ## Next priorities
